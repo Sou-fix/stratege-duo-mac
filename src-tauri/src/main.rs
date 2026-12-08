@@ -266,6 +266,32 @@ fn osa(script: &str) -> Option<String> {
 #[cfg(not(target_os = "macos"))]
 fn osa(_s: &str) -> Option<String> { None }
 
+// ------------------------------------------------------------------ Rosetta 2 (Apple Silicon)
+#[cfg(target_os = "macos")]
+fn apple_silicon() -> bool {
+    Command::new("sysctl").args(["-n", "hw.optional.arm64"]).output()
+        .map(|o| String::from_utf8_lossy(&o.stdout).trim() == "1").unwrap_or(false)
+}
+#[cfg(not(target_os = "macos"))]
+fn apple_silicon() -> bool { false }
+
+#[cfg(target_os = "macos")]
+fn rosetta_ok() -> bool {
+    Command::new("arch").args(["-x86_64", "/usr/bin/true"]).status().map(|s| s.success()).unwrap_or(false)
+}
+
+/// Sur Apple Silicon, vérifie Rosetta 2 et propose de l'installer (mot de passe macOS demandé par le système).
+#[cfg(target_os = "macos")]
+fn assurer_rosetta() -> Result<(), String> {
+    if !apple_silicon() || rosetta_ok() { return Ok(()); }
+    let rep = osa("display dialog \"Dofus Retro est une application Intel : macOS doit installer Rosetta 2 (gratuit, fourni par Apple). Installer maintenant ?\" with title \"Stratège Duo\" buttons {\"Annuler\",\"Installer Rosetta\"} default button \"Installer Rosetta\"");
+    if rep.is_none() { return Err("Rosetta 2 est nécessaire pour lancer le jeu sur ce Mac.".into()); }
+    let _ = osa("do shell script \"/usr/sbin/softwareupdate --install-rosetta --agree-to-license\" with administrator privileges");
+    if rosetta_ok() { Ok(()) } else { Err("Rosetta 2 n'a pas pu être installé. Dans le Terminal : softwareupdate --install-rosetta --agree-to-license".into()) }
+}
+#[cfg(not(target_os = "macos"))]
+fn assurer_rosetta() -> Result<(), String> { Ok(()) }
+
 // ------------------------------------------------------------------ commandes
 #[derive(Serialize)]
 struct Etat {
@@ -356,7 +382,24 @@ async fn jouer(login: String, mdp: String, memoriser: bool, hote: Option<String>
         let _ = fs::write(racine().join("compte.txt"), login.trim());
         preparer_flash();
         demarrer_autologin(login.trim(), &mdp, hote.as_deref().unwrap_or(HOTE_JEU))?;
-        Command::new(exe_app()).spawn().map_err(|e| format!("Lancement impossible : {e}"))?;
+        // Journal du client (stdout/stderr d'Electron) : ~/Library/Logs/StrategeDuo-client.log, pour diagnostiquer un écran absent.
+        let journal = home().join("Library/Logs/StrategeDuo-client.log");
+        if let Some(p) = journal.parent() { let _ = fs::create_dir_all(p); }
+        // Dofus Retro (Ankama) est un programme Intel (x86_64) : sur Mac Apple Silicon (M1/M2/M3) il tourne via Rosetta 2.
+        assurer_rosetta()?;
+        let mut cmd = if apple_silicon() {
+            let mut c = Command::new("arch");
+            c.arg("-x86_64").arg(exe_app());
+            c
+        } else {
+            Command::new(exe_app())
+        };
+        cmd.env("ELECTRON_ENABLE_LOGGING", "1");
+        if let Ok(f) = fs::OpenOptions::new().create(true).write(true).truncate(true).open(&journal) {
+            if let Ok(f2) = f.try_clone() { cmd.stdout(f2); }
+            cmd.stderr(f);
+        }
+        cmd.spawn().map_err(|e| format!("Lancement impossible : {e}"))?;
         Ok(())
     })
     .await
@@ -366,6 +409,24 @@ async fn jouer(login: String, mdp: String, memoriser: bool, hote: Option<String>
 fn main() {
     tauri::Builder::default()
         .invoke_handler(tauri::generate_handler![etat, choisir_coquille, installer, mettre_a_jour, mdp_memorise, jouer])
-        .run(tauri::generate_context!())
-        .expect("erreur au démarrage de Stratège Duo");
+        // Fermer la fenêtre la cache seulement : le launcher reste actif (autologin 8765) et se rouvre depuis le Dock.
+        .on_window_event(|w, e| {
+            if let tauri::WindowEvent::CloseRequested { api, .. } = e {
+                api.prevent_close();
+                let _ = w.hide();
+            }
+        })
+        .build(tauri::generate_context!())
+        .expect("erreur au démarrage de Stratège Duo")
+        .run(|app, event| {
+            #[cfg(target_os = "macos")]
+            if let tauri::RunEvent::Reopen { .. } = event {
+                use tauri::Manager;
+                if let Some(w) = app.get_webview_window("main") {
+                    let _ = w.show();
+                    let _ = w.set_focus();
+                }
+            }
+            let _ = (&app, &event);
+        });
 }
