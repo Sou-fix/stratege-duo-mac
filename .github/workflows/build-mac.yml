@@ -1,0 +1,18 @@
+# Construit le DMG universel (Intel + Apple Silicon) sur un runner macOS. Déclenchement MANUEL uniquement ; ne publie rien.
+name: build-mac
+on: workflow_dispatch
+jobs:
+  dmg:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with: { targets: "aarch64-apple-darwin,x86_64-apple-darwin" }
+      - run: cargo install tauri-cli --version "^2" --locked
+      - name: Build DMG universel
+        working-directory: src-tauri
+        run: cargo tauri build --target universal-apple-darwin --bundles dmg,app
+      - uses: actions/upload-artifact@v4
+        with:
+          name: stratege-duo-dmg
+          path: src-tauri/target/universal-apple-darwin/release/bundle/dmg/*.dmg

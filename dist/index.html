@@ -1,0 +1,54 @@
+<!DOCTYPE html>
+<html lang="fr"><head><meta charset="utf-8"><title>Stratège Duo</title>
+<style>
+*{box-sizing:border-box}body{margin:0;height:100vh;font-family:-apple-system,"Helvetica Neue",sans-serif;color:#eee;
+background:radial-gradient(circle at 30% 20%,#2b2147,#0f0c1d 70%);display:flex;align-items:center;justify-content:center;user-select:none}
+.carte{width:420px;padding:32px;border-radius:16px;background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.12);backdrop-filter:blur(10px)}
+h1{margin:0 0 4px;font-size:26px;letter-spacing:.5px}.sous{opacity:.65;font-size:13px;margin-bottom:22px}
+input[type=text],input[type=password]{width:100%;padding:11px 12px;margin:6px 0;border-radius:8px;border:1px solid #4b3f78;background:#14102a;color:#fff;font-size:15px}
+label.c{display:flex;gap:8px;align-items:center;font-size:13px;opacity:.85;margin:8px 0 16px}
+button{width:100%;padding:12px;border:0;border-radius:8px;font-size:16px;font-weight:600;color:#fff;cursor:pointer;
+background:linear-gradient(90deg,#7b4dff,#c04dff)}button:disabled{opacity:.45;cursor:default}
+button.sec{background:#2a2350;margin-top:8px;font-size:14px;font-weight:500}
+.barre{height:8px;border-radius:4px;background:#241d44;overflow:hidden;margin:14px 0 4px;display:none}.barre i{display:block;height:100%;width:0;background:linear-gradient(90deg,#7b4dff,#c04dff);transition:width .15s}
+.msg{font-size:13px;min-height:18px;opacity:.85;margin-top:8px}.err{color:#ff8a8a}.ver{position:fixed;bottom:10px;right:14px;font-size:11px;opacity:.4}
+.cache{display:none}
+</style></head><body>
+<div class="carte">
+  <h1>Stratège Duo</h1><div class="sous">Serveur privé Dofus Retro</div>
+  <div id="vue-install" class="cache">
+    <div class="msg" id="txt-install"></div>
+    <button id="b-install">Installer le jeu</button>
+    <button class="sec" id="b-choisir">Choisir Dofus Retro.app…</button>
+  </div>
+  <div id="vue-jeu" class="cache">
+    <input type="text" id="login" placeholder="Compte" autocomplete="username">
+    <input type="password" id="mdp" placeholder="Mot de passe" autocomplete="current-password">
+    <label class="c"><input type="checkbox" id="mem"> Mémoriser dans le Trousseau</label>
+    <button id="b-jouer">Jouer</button>
+  </div>
+  <div class="barre" id="barre"><i id="fill"></i></div>
+  <div class="msg" id="msg"></div>
+</div>
+<div class="ver" id="ver"></div>
+<script>
+const {invoke}=window.__TAURI__.core, {listen}=window.__TAURI__.event;
+const $=i=>document.getElementById(i); let coquille=null;
+function msg(t,err){$('msg').textContent=t||'';$('msg').className='msg'+(err?' err':'')}
+function occupe(o){['b-install','b-choisir','b-jouer'].forEach(i=>$(i).disabled=o)}
+listen('progression',e=>{const {etape,pct}=e.payload;$('barre').style.display='block';
+  $('fill').style.width=(pct<0?100:pct)+'%';msg(etape+(pct>=0&&pct<100?' — '+Math.round(pct)+' %':'…'))});
+async function rafraichir(){
+  const s=await invoke('etat'); coquille=s.coquille;
+  $('ver').textContent='jeu '+(s.version_locale||'—')+(s.version_cdn?' / dernière '+s.version_cdn:'');
+  if(s.client_installe){$('vue-install').className='cache';$('vue-jeu').className='';$('login').value=s.compte||'';
+    if(s.compte){const m=await invoke('mdp_memorise',{login:s.compte}); if(m){$('mdp').value=m;$('mem').checked=true}}
+    if(s.version_cdn&&s.version_locale!==s.version_cdn){occupe(true);try{await invoke('mettre_a_jour');msg('Jeu à jour.')}catch(e){msg(String(e),1)}occupe(false);$('barre').style.display='none';rafraichir()}
+  }else{$('vue-jeu').className='cache';$('vue-install').className='';
+    $('txt-install').textContent=coquille?'Dofus Retro détecté : le jeu sera installé (≈ 550 Mo).':'Dofus Retro officiel introuvable : installe-le via Ankama Launcher, ou choisis-le.';}
+}
+$('b-choisir').onclick=async()=>{const p=await invoke('choisir_coquille');if(p){coquille=p;$('txt-install').textContent='Sélectionné : '+p}};
+$('b-install').onclick=async()=>{occupe(true);msg('');try{await invoke('installer',{coquille});$('barre').style.display='none';await rafraichir();msg('Installation terminée.')}catch(e){msg(String(e),1)}occupe(false)};
+$('b-jouer').onclick=async()=>{occupe(true);try{await invoke('jouer',{login:$('login').value,mdp:$('mdp').value,memoriser:$('mem').checked,hote:null});msg('Client lancé. Bon jeu !')}catch(e){msg(String(e),1)}occupe(false)};
+rafraichir();
+</script></body></html>
