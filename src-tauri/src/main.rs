@@ -16,6 +16,8 @@ use std::{
     time::{Duration, Instant},
 };
 
+mod cytrus;
+
 use serde::Serialize;
 use tauri::{AppHandle, Emitter};
 
@@ -302,13 +304,17 @@ async fn choisir_coquille() -> Option<String> {
 async fn installer(app: AppHandle, coquille: Option<String>) -> Result<(), String> {
     tauri::async_runtime::spawn_blocking(move || {
         if !exe_app().is_file() {
-            let src = coquille.or_else(trouver_coquille).ok_or("Dofus Retro officiel introuvable : installe-le d'abord (Ankama Launcher).")?;
-            if !Path::new(&src).join("Contents/MacOS/Dofus Retro").is_file() {
-                return Err("Ce dossier n'est pas « Dofus Retro.app » (Contents/MacOS/Dofus Retro absent).".to_string());
-            }
             fs::create_dir_all(racine()).map_err(|e| e.to_string())?;
-            emettre(&app, "Copie de la coquille Dofus Retro", -1.0);
-            copier_coquille(&src, &app_path())?;
+            match coquille.or_else(trouver_coquille) {
+                // Dofus Retro officiel déjà présent sur le Mac : simple copie (rapide)
+                Some(src) if Path::new(&src).join("Contents/MacOS/Dofus Retro").is_file() => {
+                    emettre(&app, "Copie de la coquille Dofus Retro", -1.0);
+                    copier_coquille(&src, &app_path())?;
+                }
+                Some(_) => return Err("Ce dossier n'est pas « Dofus Retro.app » (Contents/MacOS/Dofus Retro absent).".to_string()),
+                // Sinon : téléchargement depuis le CDN public d'Ankama (Cytrus), comme Zaap
+                None => { cytrus::installer_coquille(&app)?; }
+            }
         }
         fs::create_dir_all(dossier_app()).map_err(|e| e.to_string())?;
         if !retroclient_present() { installer_retroclient(&app)?; }

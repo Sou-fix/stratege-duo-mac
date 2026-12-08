@@ -45,7 +45,7 @@ async function rafraichir(){
     if(s.compte){const m=await invoke('mdp_memorise',{login:s.compte}); if(m){$('mdp').value=m;$('mem').checked=true}}
     if(s.version_cdn&&s.version_locale!==s.version_cdn){occupe(true);try{await invoke('mettre_a_jour');msg('Jeu à jour.')}catch(e){msg(String(e),1)}occupe(false);$('barre').style.display='none';rafraichir()}
   }else{$('vue-jeu').className='cache';$('vue-install').className='';
-    $('txt-install').textContent=coquille?'Dofus Retro détecté : le jeu sera installé (≈ 550 Mo).':'Dofus Retro officiel introuvable : installe-le via Ankama Launcher, ou choisis-le.';}
+    $('txt-install').textContent=coquille?'Dofus Retro détecté sur ce Mac : il sera copié, puis le jeu installé (≈ 550 Mo).':'Dofus Retro sera téléchargé depuis le CDN d\'Ankama (≈ 330 Mo), puis le jeu installé (≈ 550 Mo).';}
 }
 $('b-choisir').onclick=async()=>{const p=await invoke('choisir_coquille');if(p){coquille=p;$('txt-install').textContent='Sélectionné : '+p}};
 $('b-install').onclick=async()=>{occupe(true);msg('');try{await invoke('installer',{coquille});$('barre').style.display='none';await rafraichir();msg('Installation terminée.')}catch(e){msg(String(e),1)}occupe(false)};
