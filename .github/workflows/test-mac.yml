@@ -34,6 +34,17 @@ jobs:
           done
           sleep 30; screencapture -x resultats/ecran-30s.png || true
           sleep 90; screencapture -x resultats/ecran-120s.png || true
+      - name: Sonder les fenêtres du client
+        run: |
+          GAME="$HOME/Library/Application Support/Stratege Duo/Dofus Retro.app"
+          A="$GAME/Contents/Resources/app"
+          pkill -f "Dofus Retro" || true; sleep 5
+          cp "$A/preloader.js" resultats/preloader-origine.js
+          cp "$A/package.json" resultats/package.json
+          cat .github/sonde-fenetres.js resultats/preloader-origine.js > "$A/preloader.js"
+          ELECTRON_ENABLE_LOGGING=1 "$GAME/Contents/MacOS/Dofus Retro" > resultats/sonde.log 2>&1 &
+          sleep 55; screencapture -x resultats/sonde-avant.png || true
+          sleep 45; screencapture -x resultats/sonde-apres.png || true
       - name: Collecter les journaux
         if: always()
         run: |
