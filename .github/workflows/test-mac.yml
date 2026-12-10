@@ -34,17 +34,6 @@ jobs:
           done
           sleep 30; screencapture -x resultats/ecran-30s.png || true
           sleep 90; screencapture -x resultats/ecran-120s.png || true
-      - name: Sonder les fenêtres du client
-        run: |
-          GAME="$HOME/Library/Application Support/Stratege Duo/Dofus Retro.app"
-          A="$GAME/Contents/Resources/app"
-          pkill -f "Dofus Retro" || true; sleep 5
-          cp "$A/preloader.js" resultats/preloader-origine.js
-          cp "$A/package.json" resultats/package.json
-          cat .github/sonde-fenetres.js resultats/preloader-origine.js > "$A/preloader.js"
-          ELECTRON_ENABLE_LOGGING=1 "$GAME/Contents/MacOS/Dofus Retro" > resultats/sonde.log 2>&1 &
-          sleep 55; screencapture -x resultats/sonde-avant.png || true
-          sleep 45; screencapture -x resultats/sonde-apres.png || true
       - name: Collecter les journaux
         if: always()
         run: |
@@ -56,6 +45,7 @@ jobs:
             ls -la "$GAME/Contents/MacOS" "$GAME/Contents/Resources/app" "$GAME/Contents/Resources/app/retroclient" 2>&1 || true
           } > resultats/coquille.txt
           cp "$HOME/Library/Logs/DiagnosticReports/"* resultats/ 2>/dev/null || true
+          (cd "$HOME/Library/Application Support" && find "Dofus Retro/Pepper Data" -name "*.sol" -o -name "mms.cfg" | head -40) > resultats/flash.txt || true
       - uses: actions/upload-artifact@v4
         if: always()
         with:

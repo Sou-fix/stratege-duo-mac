@@ -196,6 +196,32 @@ fn preparer_flash() {
             let _ = fs::write(mms, MMS);
         }
     }
+    autoriser_stockage_local();
+}
+
+/// Évite la boîte Flash « Local Storage » : dépose le réglage « toujours autoriser » fourni avec le client.
+fn autoriser_stockage_local() {
+    let Ok(reglage) = fs::read(dossier_app().join("flashsettingslocalhost.sol")) else { return };
+    let partages = donnees_flash().join("WritableRoot/#SharedObjects");
+    let _ = fs::create_dir_all(&partages);
+    // Flash range ses données dans un sous-dossier au nom aléatoire : on réutilise l'existant, sinon on le crée.
+    let mut dossiers: Vec<PathBuf> = fs::read_dir(&partages)
+        .map(|l| l.flatten().map(|e| e.path()).filter(|p| p.is_dir()).collect())
+        .unwrap_or_default();
+    if dossiers.is_empty() { dossiers.push(partages.join("STRTGDUO")); }
+    for d in dossiers {
+        let local = d.join("macromedia.com/support/flashplayer/sys/#local");
+        if fs::create_dir_all(&local).is_ok() { let _ = fs::write(local.join("settings.sol"), &reglage); }
+    }
+}
+
+/// Ajoute en tête du preloader.js du client le code qui affiche la fenêtre du jeu (une seule fois).
+fn preparer_fenetre() -> Result<(), String> {
+    let p = dossier_app().join("preloader.js");
+    let actuel = fs::read_to_string(&p).map_err(|e| format!("preloader.js illisible : {e}"))?;
+    if actuel.contains("strategeFenetre") { return Ok(()); }
+    let nouveau = format!("{}\n{}", include_str!("fenetre.js"), actuel.trim_start_matches('\u{feff}'));
+    fs::write(&p, nouveau).map_err(|e| format!("preloader.js non modifiable : {e}"))
 }
 
 // ------------------------------------------------------------------ autologin 127.0.0.1:8765
@@ -392,6 +418,7 @@ async fn jouer(login: String, mdp: String, memoriser: bool, hote: Option<String>
         let _ = fs::create_dir_all(racine());
         let _ = fs::write(racine().join("compte.txt"), login.trim());
         preparer_flash();
+        preparer_fenetre()?;
         demarrer_autologin(login.trim(), &mdp, hote.as_deref().unwrap_or(HOTE_JEU))?;
         // Journal du client (stdout/stderr d'Electron) : ~/Library/Logs/StrategeDuo-client.log, pour diagnostiquer un écran absent.
         let journal = home().join("Library/Logs/StrategeDuo-client.log");
