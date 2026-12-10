@@ -1,0 +1,52 @@
+# Test réel sur Mac : construit l'app, l'installe et lance le jeu (mode STRATEGE_DIAG), puis garde journaux et captures.
+# Déclenchement MANUEL. L'artefact ne contient aucun fichier du jeu.
+name: test-mac
+on: workflow_dispatch
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [macos-15, macos-15-intel]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Construire l'application
+        working-directory: src-tauri
+        run: npx --yes @tauri-apps/cli@2 build --bundles app
+      - name: Installer et lancer le jeu
+        run: |
+          mkdir -p resultats
+          APP="$(ls -d src-tauri/target/release/bundle/macos/*.app)"
+          {
+            echo "machine: $(uname -m) macOS $(sw_vers -productVersion)"
+            echo "rosetta: $(arch -x86_64 /usr/bin/true && echo ok || echo absent)"
+            codesign --verify --deep --strict --verbose=2 "$APP" 2>&1 || true
+          } > resultats/systeme.txt
+          BIN="$APP/Contents/MacOS/$(ls "$APP/Contents/MacOS" | head -1)"
+          STRATEGE_DIAG=1 "$BIN" > resultats/launcher.log 2>&1 &
+          for i in $(seq 1 240); do
+            grep -q "DIAG fin" resultats/launcher.log && break
+            kill -0 $! 2>/dev/null || { echo "le launcher s'est arrêté" >> resultats/launcher.log; break; }
+            sleep 10
+          done
+          sleep 30; screencapture -x resultats/ecran-30s.png || true
+          sleep 90; screencapture -x resultats/ecran-120s.png || true
+      - name: Collecter les journaux
+        if: always()
+        run: |
+          GAME="$HOME/Library/Application Support/Stratege Duo/Dofus Retro.app"
+          ps -axo pid,etime,command | grep -i "dofus\|stratege\|flash" | grep -v grep > resultats/processus.txt || true
+          cp "$HOME/Library/Logs/StrategeDuo-client.log" resultats/ || true
+          {
+            codesign --verify --deep --strict --verbose=2 "$GAME" 2>&1 || true
+            ls -la "$GAME/Contents/MacOS" "$GAME/Contents/Resources/app" "$GAME/Contents/Resources/app/retroclient" 2>&1 || true
+          } > resultats/coquille.txt
+          cp "$HOME/Library/Logs/DiagnosticReports/"* resultats/ 2>/dev/null || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: test-${{ matrix.runner }}
+          path: resultats/

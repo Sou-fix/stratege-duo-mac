@@ -62,7 +62,15 @@ struct Progression {
     pct: f64, // -1 = indéterminé
 }
 
+/// Mode test automatique (variable STRATEGE_DIAG) : installe puis lance le jeu sans clic et trace chaque étape.
+fn diag() -> bool { std::env::var_os("STRATEGE_DIAG").is_some() }
+
 fn emettre(app: &AppHandle, etape: &str, pct: f64) {
+    if diag() {
+        static DERNIERE: Mutex<String> = Mutex::new(String::new());
+        let mut d = DERNIERE.lock().unwrap();
+        if *d != etape { eprintln!("DIAG étape: {etape}"); *d = etape.to_string(); }
+    }
     let _ = app.emit("progression", Progression { etape: etape.to_string(), pct });
 }
 
@@ -140,7 +148,8 @@ fn extraire_filtre(app: &AppHandle, zip_path: &Path, dest: &Path, etape: &str) -
 fn installer_retroclient(app: &AppHandle) -> Result<(), String> {
     let tmp = std::env::temp_dir().join("stratege-dofus1.50.zip");
     telecharger(app, &url_client(), &tmp, "Téléchargement du jeu (≈ 550 Mo)")?;
-    extraire_filtre(app, &tmp, &dossier_app(), "Installation des fichiers du jeu")?;
+    let n = extraire_filtre(app, &tmp, &dossier_app(), "Installation des fichiers du jeu")?;
+    if diag() { eprintln!("DIAG fichiers du client extraits: {n}"); }
     let _ = fs::remove_file(&tmp);
     Ok(())
 }
@@ -153,7 +162,8 @@ fn mettre_a_jour_interne(app: &AppHandle, force: bool) -> Result<bool, String> {
     if !force && version_locale().as_deref() == Some(distante.as_str()) { return Ok(false); }
     let tmp = std::env::temp_dir().join("stratege-updates.zip");
     telecharger(app, &url_updates(), &tmp, "Mise à jour du jeu")?;
-    extraire_filtre(app, &tmp, &dossier_app(), "Application de la mise à jour")?;
+    let n = extraire_filtre(app, &tmp, &dossier_app(), "Application de la mise à jour")?;
+    if diag() { eprintln!("DIAG fichiers de mise à jour extraits: {n}"); }
     let _ = fs::remove_file(&tmp);
     fs::create_dir_all(racine()).map_err(|e| e.to_string())?;
     fs::write(version_locale_path(), &distante).map_err(|e| e.to_string())?;
@@ -241,6 +251,7 @@ fn demarrer_autologin(login: &str, mdp: &str, hote: &str) -> Result<(), String> 
                     let n = s.read(&mut buf).unwrap_or(0);
                     let req = String::from_utf8_lossy(&buf[..n]);
                     let chemin = req.split_whitespace().nth(1).unwrap_or("").split('?').next().unwrap_or("").to_string();
+                    if diag() { eprintln!("DIAG autologin requête: {chemin}"); }
                     if chemin == "/crossdomain.xml" {
                         repondre(s, "200 OK", "text/x-cross-domain-policy", POLICY);
                     } else if chemin == "/autologin" && services.load(Ordering::SeqCst) < 50 {
@@ -406,8 +417,27 @@ async fn jouer(login: String, mdp: String, memoriser: bool, hote: Option<String>
     .map_err(|e| e.to_string())?
 }
 
+fn diagnostic(app: AppHandle) {
+    eprintln!("DIAG apple_silicon={}", apple_silicon());
+    let r = tauri::async_runtime::block_on(installer(app, None));
+    eprintln!("DIAG installer: {r:?}");
+    if r.is_ok() {
+        // Faux compte et hôte local : le test ne contacte jamais le serveur de jeu avec des identifiants.
+        let r = tauri::async_runtime::block_on(jouer("diagnostic".into(), "diagnostic".into(), false, Some("127.0.0.1".into())));
+        eprintln!("DIAG jouer: {r:?}");
+    }
+    eprintln!("DIAG fin");
+}
+
 fn main() {
     tauri::Builder::default()
+        .setup(|app| {
+            if diag() {
+                let h = app.handle().clone();
+                std::thread::spawn(move || diagnostic(h));
+            }
+            Ok(())
+        })
         .invoke_handler(tauri::generate_handler![etat, choisir_coquille, installer, mettre_a_jour, mdp_memorise, jouer])
         // Fermer la fenêtre la cache seulement : le launcher reste actif (autologin 8765) et se rouvre depuis le Dock.
         .on_window_event(|w, e| {
